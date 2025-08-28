@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Memory Card Game</title>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      height: 100vh;
+      background-color: #1a1a2e;
+      color: white;
+      font-family: Arial, sans-serif;
+      padding-top: 20px;
+    }
+
+    h1 { margin-bottom: 5px; }
+
+    #score, #highscore, #timer {
+      margin: 5px 0;
+      font-size: 18px;
+      font-weight: bold;
+    }
+
+    #progress-container {
+      width: 300px;
+      height: 10px;
+      background: #555;
+      border-radius: 5px;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    #progress-bar {
+      height: 100%;
+      width: 100%;
+      background: #27ae60;
+      transition: width 1s linear;
+    }
+
+    .game-board {
+      display: grid;
+      grid-template-columns: repeat(4, 100px);
+      grid-gap: 10px;
+      margin-top: 10px;
+    }
+
+    .card {
+      width: 100px;
+      height: 100px;
+      background-color: #ecf0f1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      cursor: pointer;
+      border-radius: 8px;
+      transform-style: preserve-3d;
+      transition: transform 0.4s;
+    }
+    .card.flipped {
+      background-color: #3498db;
+      color: white;
+      transform: rotateY(180deg);
+    }
+    .card.matched {
+      background-color: #2ecc71 !important;
+      animation: pulse 0.5s;
+    }
+    @keyframes pulse {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.15); }
+      100% { transform: scale(1); }
+    }
+
+    #reset-button {
+      margin-top: 20px;
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+      border: none;
+      border-radius: 5px;
+      background-color: #e74c3c;
+      color: white;
+    }
+
+    /* Modal Game Style */
+    #modal {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.8);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    #modal-content {
+      background: #222;
+      color: white;
+      padding: 40px;
+      border-radius: 15px;
+      text-align: center;
+      width: 400px;
+      animation: zoomIn 0.4s ease;
+      box-shadow: 0 0 20px rgba(255,255,255,0.3);
+    }
+    @keyframes zoomIn {
+      from { transform: scale(0.5); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    #modal-content h2 {
+      font-size: 32px;
+      margin-bottom: 15px;
+    }
+    #modal-content p {
+      font-size: 20px;
+      margin-bottom: 20px;
+    }
+    #modal-content button {
+      margin: 8px;
+      padding: 10px 20px;
+      font-size: 16px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    #continue { background: #27ae60; color: white; }
+    #restart { background: #3498db; color: white; }
+    #stop { background: #e74c3c; color: white; }
+
+    #level-select {
+      margin: 10px;
+      padding: 5px;
+      font-size: 16px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Memory Card Game</h1>
+  <select id="level-select">
+    <option value="easy">Easy</option>
+    <option value="medium">Medium</option>
+    <option value="hard">Hard</option>
+  </select>
+  <div id="score">Score: 0</div>
+  <div id="highscore">Highscore: 0</div>
+  <div id="timer">Time: 60</div>
+  <div id="progress-container"><div id="progress-bar"></div></div>
+  <div class="game-board"></div>
+  <button id="reset-button">Reset Game</button>
+  <footer>@Robotika terbaik By Tomy</footer>
+
+  <!-- Modal -->
+  <div id="modal">
+    <div id="modal-content">
+      <h2 id="modal-message">You Win!</h2>
+      <p id="final-score"></p>
+      <button id="continue">Lanjutkan</button>
+      <button id="restart">Restart</button>
+      <button id="stop">Stop</button>
+    </div>
+  </div>
+
+  <script>
+    const allAnimals = ['🐣','🐋','🐊','🐖','🐕','🐹','🐻','🐼','🦁','🐵','🦆','🦉'];
+    let cards = [];
+    let firstCard = null;
+    let secondCard = null;
+    let lockBoard = false;
+    let score = 0;
+    let highscore = 0;
+    let matchedPairs = 0;
+    let timer = 60;
+    let timerInterval;
+    let combo = 0;
+    let previewTimeout;
+
+    const levels = {
+      easy:  { pairs: 8, time: 100, preview: 5 },
+      medium:{ pairs: 10, time: 90, preview: 4 },
+      hard:  { pairs: 12, time: 80, preview: 3 }
+    };
+    let currentLevel = "easy";
+
+    function shuffle(array) {
+      for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+      }
+    }
+
+    function createBoard() {
+      clearInterval(timerInterval);
+      clearTimeout(previewTimeout);
+      const gameBoard = document.querySelector('.game-board');
+      gameBoard.innerHTML = "";
+      let { pairs } = levels[currentLevel];
+      cards = [];
+      for (let i = 0; i < pairs; i++) {
+        cards.push(allAnimals[i], allAnimals[i]);
+      }
+      shuffle(cards);
+      cards.forEach(card => {
+        const cardElement = document.createElement('div');
+        cardElement.classList.add('card');
+        cardElement.dataset.icon = card;
+        cardElement.addEventListener('click', flipCard);
+        gameBoard.appendChild(cardElement);
+      });
+      matchedPairs = 0;
+      startPreview();
+    }
+
+    function startPreview() {
+      const allCards = document.querySelectorAll('.card');
+      allCards.forEach(c => {
+        c.classList.add('flipped');
+        c.textContent = c.dataset.icon;
+      });
+      previewTimeout = setTimeout(() => {
+        allCards.forEach(c => {
+          c.classList.remove('flipped');
+          c.textContent = "";
+        });
+        startTimer();
+      }, levels[currentLevel].preview * 1000);
+    }
+
+    function flipCard() {
+      if (lockBoard) return;
+      if (this === firstCard) return;
+
+      this.classList.add('flipped');
+      this.textContent = this.dataset.icon;
+
+      if (!firstCard) {
+        firstCard = this;
+        return;
+      }
+
+      secondCard = this;
+      checkForMatch();
+    }
+
+    function checkForMatch() {
+      if (firstCard.dataset.icon === secondCard.dataset.icon) {
+        disableCards();
+        score += 10;
+        combo++;
+        if (combo === 3) {
+          score += 5;
+          combo = 0;
+        }
+        matchedPairs++;
+        updateScore();
+
+        if (matchedPairs === cards.length / 2) {
+          endGame(true);
+        }
+      } else {
+        unflipCards();
+        score -= 3;
+        combo = 0;
+        updateScore();
+      }
+    }
+
+    function disableCards() {
+      firstCard.classList.add("matched");
+      secondCard.classList.add("matched");
+      firstCard.removeEventListener('click', flipCard);
+      secondCard.removeEventListener('click', flipCard);
+      resetBoard();
+    }
+
+    function unflipCards() {
+      lockBoard = true;
+      setTimeout(() => {
+        firstCard.classList.remove('flipped');
+        secondCard.classList.remove('flipped');
+        firstCard.textContent = '';
+        secondCard.textContent = '';
+        resetBoard();
+      }, 700);
+    }
+
+    function resetBoard() {
+      [firstCard, secondCard, lockBoard] = [null, null, false];
+    }
+
+    function updateScore() {
+      document.getElementById("score").textContent = "Score: " + score;
+      if (score > highscore) {
+        highscore = score;
+        document.getElementById("highscore").textContent = "Highscore: " + highscore;
+      }
+    }
+
+    function startTimer() {
+      clearInterval(timerInterval);
+      timer = levels[currentLevel].time;
+      document.getElementById("timer").textContent = "Time: " + timer;
+      document.getElementById("progress-bar").style.width = "100%";
+      timerInterval = setInterval(() => {
+        timer--;
+        document.getElementById("timer").textContent = "Time: " + timer;
+        document.getElementById("progress-bar").style.width = (timer/levels[currentLevel].time*100) + "%";
+        if (timer <= 0) {
+          clearInterval(timerInterval);
+          endGame(false);
+        }
+      }, 1000);
+    }
+
+    function endGame(win) {
+      clearInterval(timerInterval);
+      document.getElementById("modal").style.display = "flex";
+      if (win) {
+        document.getElementById("modal-message").textContent = "🎉 YOU WIN!";
+      } else {
+        document.getElementById("modal-message").textContent = "⏳ GAME OVER!";
+      }
+      document.getElementById("final-score").textContent = "Final Score: " + score;
+    }
+
+    document.getElementById('reset-button').addEventListener('click', () => {
+      createBoard();
+    });
+
+    document.getElementById('continue').addEventListener('click', () => {
+      document.getElementById("modal").style.display = "none";
+      createBoard();
+    });
+
+    document.getElementById('restart').addEventListener('click', () => {
+      score = 0;
+      updateScore();
+      document.getElementById("modal").style.display = "none";
+      createBoard();
+    });
+
+    document.getElementById('stop').addEventListener('click', () => {
+      document.getElementById("modal").style.display = "none";
+    });
+
+    document.getElementById('level-select').addEventListener('change', (e) => {
+      currentLevel = e.target.value;
+      score = 0;
+      updateScore();
+      createBoard();
+    });
+
+    createBoard();
+  </script>
+</body>
+</html>
